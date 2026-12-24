@@ -26,12 +26,46 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Detect and extract project zip
+        run: |
+          set -e
+          rm -rf .karaex_build
+          mkdir -p .karaex_build
+
+          if [ -f settings.gradle.kts ] || [ -f settings.gradle ]; then
+            echo "PROJECT_DIR=." >> "$GITHUB_ENV"
+            echo "ARTIFACT_ROOT=." >> "$GITHUB_ENV"
+            exit 0
+          fi
+
+          ZIP_FILE=$(find . -maxdepth 2 -type f -iname "*.zip" ! -path "./.karaex_build/*" | head -n 1)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "No .zip archive or Gradle root found."
+            ls -la
+            exit 1
+          fi
+
+          echo "Found zip archive: $ZIP_FILE"
+          unzip -q "$ZIP_FILE" -d .karaex_build
+
+          GRADLE_FILE=$(find .karaex_build -maxdepth 3 \( -name "settings.gradle.kts" -o -name "settings.gradle" \) | head -n 1)
+          if [ -z "$GRADLE_FILE" ]; then
+            echo "Extracted zip does not contain settings.gradle.kts or settings.gradle."
+            find .karaex_build -maxdepth 3
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$GRADLE_FILE")
+          echo "Using Gradle root: $PROJECT_DIR"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "ARTIFACT_ROOT=$PROJECT_DIR" >> "$GITHUB_ENV"
+
       - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace
+        run: gradle -p "$PROJECT_DIR" assembleDebug --stacktrace
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: karaex-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ env.ARTIFACT_ROOT }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
